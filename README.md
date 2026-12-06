@@ -12,9 +12,21 @@ A proof-of-concept project focused on designing and implementing an authenticati
 
 ## ✨ Features (In Progress)
 
-- Email-based authentication with session management
+### Implemented
+- Email and password authentication with stateful session management
+- Argon2id password hashing and secure session tokens
+- Individual session revocation and logout across all devices
+- Password changes with session invalidation
+- Email verification with token expiration and rate limiting
+- Role-based access control
+- Integration tests for authentication, session management, and authorization
+
+### Planned
+- Complete frontend implementation and integration with the backend
 - OAuth authentication flow
-- Email verification, 2FA and password recovery
+- Two-factor authentication (2FA)
+- Password recovery
+- Additional integration tests and security testing
  
 ## 📍 Motivation
 
