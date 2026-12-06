@@ -1,8 +1,11 @@
 package com.backend.auth;
 
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -14,8 +17,11 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
+import com.backend.auth.model.User;
+import com.backend.auth.model.UserRole;
 import com.backend.auth.repo.SessionRepository;
 import com.backend.auth.repo.UserRepository;
+import com.jayway.jsonpath.JsonPath;
 
 import jakarta.servlet.http.Cookie;
 import tools.jackson.databind.ObjectMapper;
@@ -86,5 +92,31 @@ public abstract class BaseIntegrationTest {
                 .andReturn();
 
         return result.getResponse().getCookie("SessionToken");
+    }
+    
+    protected UUID sessionIdFor(Cookie sessionCookie) {
+        return sessionRepository.findBySessionToken(sessionCookie.getValue())
+                .orElseThrow(() -> new AssertionError("No session found for cookie value"))
+                .getSessionId();
+    }
+
+    protected Cookie adminCookie() throws Exception {
+        String email = "admin@example.com";
+        String password = "Password123!";
+
+        Cookie cookie = registerAndGetCookie(email, password);
+
+        // Get the new user's ID from the profile endpoint
+        String body = mockMvc.perform(get("/api/me/profile").cookie(cookie))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        UUID userId = UUID.fromString(JsonPath.read(body, "$.userId"));
+
+        User admin = userRepository.findById(userId).orElseThrow();
+        admin.setRole(UserRole.ADMIN);          
+        userRepository.save(admin);
+
+        // Fresh login so the new session reflects the ADMIN role
+        return loginAndGetCookie(email, password);
     }
 }

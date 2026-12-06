@@ -1,6 +1,7 @@
 package com.backend.auth.web;
 
 import java.util.Collection;
+import java.util.List;
 import java.util.UUID;
 
 import org.springframework.http.ResponseCookie;
@@ -18,6 +19,7 @@ import com.backend.auth.model.Session;
 import com.backend.auth.model.User;
 import com.backend.auth.model.UserRole;
 import com.backend.auth.service.SessionService;
+import com.backend.auth.web.dto.SessionDTO;
 import com.backend.auth.web.dto.UserDTO;
 import com.backend.auth.web.security.RequiresRole;
 import com.backend.auth.web.security.SecurityContext;
@@ -68,11 +70,12 @@ public class SessionController {
 		
 	}
 	
-	@RequiresRole(UserRole.ADMIN)
 	@GetMapping("/api/auth/sessions")
-	public Collection<Session> getSessions() {
-		UUID currentUserId = SecurityContext.getCurrentUser().getUserId();
-		return sessionService.getSessions(currentUserId);
+	public List<SessionDTO> getSessions() {
+	    UUID currentUserId = SecurityContext.getCurrentUser().getUserId();
+	    return sessionService.getSessions(currentUserId).stream()
+	            .map(SessionDTO::from)
+	            .toList();
 	}
 	
 	@DeleteMapping("/api/auth/sessions/current")
