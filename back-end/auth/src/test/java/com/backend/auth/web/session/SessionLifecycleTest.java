@@ -3,6 +3,7 @@ package com.backend.auth.web.session;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.containsString;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -42,7 +43,7 @@ import jakarta.servlet.http.Cookie;
 class SessionLifecycleTest extends BaseIntegrationTest {
 
     private static final String PROBE = "/api/me/profile";
-    private static final String ADMIN_PROBE = "/users";
+    private static final String ADMIN_PROBE = "/api/users";
 
     // =====================================================================
     // Cookie validation: what the filter does with bad input
@@ -268,13 +269,68 @@ class SessionLifecycleTest extends BaseIntegrationTest {
             assertThat(setCookie, allOf(
                     containsString("SessionToken="),
                     containsString("HttpOnly"),
+                    containsString("Secure"), 
                     containsString("Path=/"),
                     containsString("SameSite="),
                     containsString("Max-Age=")));
-            // Add containsString("Secure") once the test profile serves over https.
         }
     }
+    
+    // =====================================================================
+    // Client details recorded on session creation
+    // =====================================================================
+    @Nested
+    @DisplayName("Client details recorded on session creation")
+    class ClientDetails {
 
+        @Test
+        @DisplayName("Spoofed X-Forwarded-For is ignored")
+        void spoofedForwardedFor_ignored() throws Exception {
+            MvcResult result = mockMvc.perform(post("/api/users")
+                    .header("X-Forwarded-For", "1.2.3.4")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""
+                        {"email": "alice@example.com", "password": "Password123!"}
+                    """))
+                    .andExpect(status().isCreated())
+                    .andReturn();
+
+            Cookie cookie = result.getResponse().getCookie("SessionToken");
+            var session = sessionRepository.findBySessionToken(cookie.getValue()).orElseThrow();
+
+            assertNotEquals("1.2.3.4", session.getIpAddress());
+        }
+
+        @Test
+        @DisplayName("Oversized User-Agent is truncated instead of causing a 500")
+        void oversizedUserAgent_truncated() throws Exception {
+            MvcResult result = mockMvc.perform(post("/api/users")
+                    .header("User-Agent", "a".repeat(10_000))
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""
+                        {"email": "alice@example.com", "password": "Password123!"}
+                    """))
+                    .andExpect(status().isCreated())
+                    .andReturn();
+
+            Cookie cookie = result.getResponse().getCookie("SessionToken");
+            var session = sessionRepository.findBySessionToken(cookie.getValue()).orElseThrow();
+
+            assertTrue(session.getUserAgent().length() <= 255);
+        }
+
+        @Test
+        @DisplayName("Missing User-Agent is stored as a placeholder")
+        void missingUserAgent_placeholder() throws Exception {
+            // MockMvc sends no User-Agent header unless one is set
+            Cookie cookie = registerAndGetCookie("alice@example.com", "Password123!");
+
+            var session = sessionRepository.findBySessionToken(cookie.getValue()).orElseThrow();
+
+            assertEquals("Unknown Device/Script", session.getUserAgent());
+        }
+    }
+    
     // =====================================================================
     // Role changes on live sessions
     // =====================================================================

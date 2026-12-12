@@ -3,21 +3,22 @@ package com.backend.auth.web;
 import java.util.Map;
 import java.util.UUID;
 
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
-import com.backend.auth.config.AuthProperties;
 import com.backend.auth.model.User;
 import com.backend.auth.service.EmailVerificationService;
 import com.backend.auth.service.EmailVerificationService.Result;
 import com.backend.auth.service.SessionService;
 import com.backend.auth.web.dto.VerifyEmailDTO;
+import com.backend.auth.web.security.ClientInfo;
 import com.backend.auth.web.security.SecurityContext;
+import com.backend.auth.web.security.SessionCookieFactory;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -29,15 +30,15 @@ public class EmailVerificationController {
 	private final EmailVerificationService emailVerificationService;
 	private final SessionService sessionService;
 	
-	private final AuthProperties authProperties;
+	private final SessionCookieFactory cookieFactory;
 	
 	public EmailVerificationController(
 							EmailVerificationService emailVerificationService, 
 							SessionService sessionService,
-							AuthProperties authProperties) {
+							SessionCookieFactory cookieFactory) {
 		this.emailVerificationService = emailVerificationService;
 		this.sessionService = sessionService;
-		this.authProperties = authProperties;
+		this.cookieFactory = cookieFactory;
 	}
 	
 	@PostMapping("/api/me/email-verification")
@@ -55,36 +56,18 @@ public class EmailVerificationController {
 		
 		UUID userId = SecurityContext.getCurrentUser().getUserId();
 		
-		String userAgent = request.getHeader("User-Agent");
-		if (userAgent == null || userAgent.isBlank()) {
-			userAgent = "Unknown Device/Script";
-		}
-		
-		String ipAddress = request.getHeader("X-Forwarded-For");
-		if (ipAddress == null || ipAddress.isBlank()) {
-			ipAddress = request.getRemoteAddr();
-		} else {
-			ipAddress = ipAddress.split(",")[0].trim();
-		}
+		ClientInfo client = ClientInfo.from(request);
 		
 		Result verificationResult = emailVerificationService.verifyEmail(userId, verifyEmailDTO.token());
 		
 		return switch (verificationResult) {
 			case VERIFIED -> {
 				
-				String sessionToken = sessionService.resetSessions(userId, userAgent, ipAddress);
+				String sessionToken = sessionService.resetSessions(userId, client.userAgent(), client.ipAddress());
 				
-				ResponseCookie cookie = ResponseCookie.from("SessionToken", sessionToken)
-				        .httpOnly(true)
-				        .secure(true)
-				        .path("/")
-				        .maxAge(authProperties.session().lifetime())
-				        .sameSite("Lax")
-				        .build();
+				response.addHeader(HttpHeaders.SET_COOKIE, cookieFactory.create(sessionToken).toString());
 
-				response.addHeader("Set-Cookie", cookie.toString());
-
-			   yield ResponseEntity
+			    yield ResponseEntity
 			    		.status(HttpStatus.NO_CONTENT)
 			    		.build();
 				

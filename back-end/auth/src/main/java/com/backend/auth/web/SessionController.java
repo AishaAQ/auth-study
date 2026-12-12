@@ -1,10 +1,9 @@
 package com.backend.auth.web;
 
-import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 
-import org.springframework.http.ResponseCookie;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -14,15 +13,13 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
-import com.backend.auth.config.AuthProperties;
-import com.backend.auth.model.Session;
 import com.backend.auth.model.User;
-import com.backend.auth.model.UserRole;
 import com.backend.auth.service.SessionService;
 import com.backend.auth.web.dto.SessionDTO;
 import com.backend.auth.web.dto.UserDTO;
-import com.backend.auth.web.security.RequiresRole;
+import com.backend.auth.web.security.ClientInfo;
 import com.backend.auth.web.security.SecurityContext;
+import com.backend.auth.web.security.SessionCookieFactory;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -32,39 +29,21 @@ import jakarta.validation.Valid;
 public class SessionController {
 	
 	private final SessionService sessionService;
-	private final AuthProperties authProperties;
+	private final SessionCookieFactory cookieFactory;
 	
-	public SessionController(SessionService sessionService, AuthProperties authProperties) {
+	public SessionController(SessionService sessionService, SessionCookieFactory cookieFactory) {
 		this.sessionService = sessionService;
-		this.authProperties = authProperties;
+		this.cookieFactory = cookieFactory;
 	}
 	
 	@PostMapping("/api/auth/sessions")
 	public ResponseEntity<?> create(@RequestBody @Valid UserDTO user, HttpServletRequest request, HttpServletResponse response) {
 		
-		String userAgent = request.getHeader("User-Agent");
-		if (userAgent == null || userAgent.isBlank()) {
-			userAgent = "Unknown Device/Script";
-		}
+		ClientInfo client = ClientInfo.from(request);
 		
-		String ipAddress = request.getHeader("X-Forwarded-For");
-		if (ipAddress == null || ipAddress.isBlank()) {
-			ipAddress = request.getRemoteAddr();
-		} else {
-			ipAddress = ipAddress.split(",")[0].trim();
-		}
+		String sessionToken = sessionService.createSession(user.email, user.password, client.userAgent(), client.ipAddress());
 		
-		String sessionToken = sessionService.createSession(user.email, user.password, userAgent, ipAddress);
-		
-		ResponseCookie cookie = ResponseCookie.from("SessionToken", sessionToken)
-		        .httpOnly(true)
-		        .secure(true)
-		        .path("/")
-		        .maxAge(authProperties.session().lifetime())
-		        .sameSite("Lax")
-		        .build();
-
-		response.addHeader("Set-Cookie", cookie.toString());
+		response.addHeader(HttpHeaders.SET_COOKIE, cookieFactory.create(sessionToken).toString());
 
 	    return ResponseEntity.ok().build();
 		
@@ -86,7 +65,7 @@ public class SessionController {
 	        sessionService.deleteSession(sessionToken);
 	    }
 	    
-	    clearSessionCookie(response);
+	    response.addHeader(HttpHeaders.SET_COOKIE, cookieFactory.clear().toString());
 
 	    return ResponseEntity.noContent().build();
 		
@@ -96,7 +75,7 @@ public class SessionController {
 	public ResponseEntity<Void> deleteAllUserSessions(HttpServletResponse response) {
 		User currentUser = SecurityContext.getCurrentUser();
 		sessionService.deleteSessions(currentUser.getUserId());
-		clearSessionCookie(response);
+		response.addHeader(HttpHeaders.SET_COOKIE, cookieFactory.clear().toString());
 		return ResponseEntity.noContent().build();
 	}
 	
@@ -111,19 +90,8 @@ public class SessionController {
 		
 		if (!deleted) return ResponseEntity.notFound().build();
 		
-		if (wasCurrentSession) clearSessionCookie(response);
+		if (wasCurrentSession) response.addHeader(HttpHeaders.SET_COOKIE, cookieFactory.clear().toString());
 		return ResponseEntity.noContent().build();
-	}
-	
-	private void clearSessionCookie(HttpServletResponse response) {
-	    ResponseCookie cookie = ResponseCookie.from("SessionToken", "")
-	            .httpOnly(true)
-	            .secure(true)
-	            .path("/")
-	            .maxAge(0)
-	            .sameSite("Lax")
-	            .build();
-	    response.addHeader("Set-Cookie", cookie.toString());
 	}
 
 }
