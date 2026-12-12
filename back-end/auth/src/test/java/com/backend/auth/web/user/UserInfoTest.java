@@ -4,6 +4,7 @@ import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.hasSize;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -11,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -26,7 +28,7 @@ import jakarta.servlet.http.Cookie;
  *  - GET /api/me/profile  (any authenticated user, returns their own profile)
  *  - GET /api/users       (ADMIN only, returns every user)
  *
- * Assumes BaseIntegrationTest provides: mockMvc, registerAndGetCookie, adminCookie.
+ * Assumes BaseIntegrationTest provides: mockMvc, userRepository, registerAndGetCookie, adminCookie.
  * adminCookie() registers "admin@example.com", so the admin counts as a user in the list.
  */
 @DisplayName("User info endpoints")
@@ -48,11 +50,15 @@ class UserInfoTest extends BaseIntegrationTest {
         void returnsOwnUserIdEmailAndRole() throws Exception {
             Cookie alice = registerAndGetCookie("alice@example.com", "Password123!");
 
-            mockMvc.perform(get("/api/me/profile").cookie(alice))
+            String body = mockMvc.perform(get("/api/me/profile").cookie(alice))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.userId").isNotEmpty())
                     .andExpect(jsonPath("$.email").value("alice@example.com"))
-                    .andExpect(jsonPath("$.role").value("USER"));
+                    .andExpect(jsonPath("$.role").value("USER"))
+                    .andReturn().getResponse().getContentAsString();
+
+            // userId must be a real user id, not just any non-empty string
+            UUID userId = UUID.fromString(JsonPath.read(body, "$.userId"));
+            assertTrue(userRepository.findById(userId).isPresent());
         }
 
         @Test
@@ -96,7 +102,6 @@ class UserInfoTest extends BaseIntegrationTest {
 
             String body = mockMvc.perform(get("/api/me/profile").cookie(alice))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.*", hasSize(PROFILE_FIELDS.size())))
                     .andReturn().getResponse().getContentAsString();
 
             Map<String, Object> profile = JsonPath.read(body, "$");
@@ -114,7 +119,7 @@ class UserInfoTest extends BaseIntegrationTest {
         // --- Happy path ---
 
         @Test
-        @DisplayName("Admin gets 200 and every registered user")
+        @DisplayName("Admin gets 200 and every registered user with the right role")
         void admin_listsAllUsers() throws Exception {
             Cookie admin = adminCookie();
             registerAndGetCookie("alice@example.com", "Password123!");
@@ -126,7 +131,10 @@ class UserInfoTest extends BaseIntegrationTest {
                     .andExpect(jsonPath("$[*].email", containsInAnyOrder(
                             "admin@example.com",
                             "alice@example.com",
-                            "bob@example.com")));
+                            "bob@example.com")))
+                    .andExpect(jsonPath("$[?(@.email == 'admin@example.com')].role").value("ADMIN"))
+                    .andExpect(jsonPath("$[?(@.email == 'alice@example.com')].role").value("USER"))
+                    .andExpect(jsonPath("$[?(@.email == 'bob@example.com')].role").value("USER"));
         }
 
         // --- Unauthenticated / Authorization ---
