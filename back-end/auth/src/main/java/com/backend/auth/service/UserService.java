@@ -88,7 +88,7 @@ public class UserService {
 		boolean verified = Hashing.verifyPassword(currentPassword, hashString);
 		if (!verified) throw new AuthException("Current password is incorrect", HttpStatus.FORBIDDEN);
 		
-		if (currentPassword.equals(newPassword)) throw new AuthException("New password must not be same as current password", HttpStatus.CONFLICT);
+		if (currentPassword.equals(newPassword)) throw new AuthException("New password must not be same as current password", HttpStatus.BAD_REQUEST);
 		
 		String passwordHash = Hashing.generateHash(newPassword, Optional.empty());
 		emailAuth.setPasswordHash(passwordHash);
