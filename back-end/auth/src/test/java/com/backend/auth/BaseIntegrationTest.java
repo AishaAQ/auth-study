@@ -45,6 +45,9 @@ public abstract class BaseIntegrationTest {
     
     @Autowired
     protected UserRepository userRepository;
+    
+    @Autowired
+    protected RecordingEmailSender outbox;
 
     @BeforeEach
     void resetDatabase() {
@@ -64,6 +67,11 @@ public abstract class BaseIntegrationTest {
                 END IF;
             END $$;
         """);
+    }
+    
+    @BeforeEach
+    void resetOutbox() {
+        outbox.reset();
     }
 
     // --- Reusable Auth Helpers ---

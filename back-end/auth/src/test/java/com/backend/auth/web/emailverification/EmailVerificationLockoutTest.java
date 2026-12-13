@@ -100,12 +100,14 @@ class EmailVerificationLockoutTest extends BaseEmailVerificationTest {
     void lockedOut_postAlsoTooManyRequests() throws Exception {
         Cookie cookie = registerAndGetCookie(ALICE, PASSWORD);
         lockOut(cookie, ALICE);
-        backdateCooldown(ALICE);   // so the cooldown can't be the reason for the 429
+        backdateCooldown(ALICE); // so the cooldown can't be the reason for the 429
+        outbox.reset();
         List<Map<String, Object>> tokensBefore = tokenRows();
 
         requestCode(cookie).andExpect(status().isTooManyRequests());
 
         assertEquals(tokensBefore, tokenRows(), "A new code was issued during lockout");
+        assertEquals(0, outbox.sent().size(), "An email was sent during lockout");
     }
 
     @Test

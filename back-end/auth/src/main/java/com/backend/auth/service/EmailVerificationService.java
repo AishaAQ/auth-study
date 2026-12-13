@@ -6,6 +6,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
@@ -19,6 +20,7 @@ import com.backend.auth.repo.EmailVerificationRateLimitRepository;
 import com.backend.auth.repo.EmailVerificationTokenRepository;
 import com.backend.auth.repo.UserRepository;
 import com.backend.auth.utilities.SecureRandomCodeGenerator;
+import com.backend.auth.email.VerificationCodeIssued;
 
 import jakarta.transaction.Transactional;
 
@@ -33,15 +35,19 @@ public class EmailVerificationService {
 	
 	private final AuthProperties authProperties;
 	
+	private final ApplicationEventPublisher events;
+	
 	public EmailVerificationService(
 			UserRepository userRepository,
 			EmailVerificationTokenRepository tokenRepository, 
 			EmailVerificationRateLimitRepository rateLimitRepository,
-			AuthProperties authProperties) {
+			AuthProperties authProperties,
+			ApplicationEventPublisher events) {
 		this.userRepository = userRepository;
 		this.tokenRepository = tokenRepository;
 		this.rateLimitRepository = rateLimitRepository;
 		this.authProperties = authProperties;
+		this.events = events;
 	}
 	
 	@Transactional
@@ -71,6 +77,11 @@ public class EmailVerificationService {
 		tokenRepository.findById(user.getUserId()).ifPresent(tokenRepository::delete);
 		tokenRepository.flush();
 		EmailVerificationToken token = createToken(user, now);
+		
+		events.publishEvent(new VerificationCodeIssued(
+		        user.getEmail(),
+		        token.getToken(),
+		        authProperties.emailVerification().tokenValidity()));
 		
 	}
 	
