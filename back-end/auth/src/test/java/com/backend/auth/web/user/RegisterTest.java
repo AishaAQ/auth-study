@@ -2,6 +2,8 @@ package com.backend.auth.web.user;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
@@ -86,14 +88,16 @@ class RegisterTest extends BaseIntegrationTest {
         register(credentials("alice@example.com", PASSWORD))
                 .andExpect(status().isCreated());
 
-        // Reads the raw row so the test doesn't depend on entity getter names.
-        List<Map<String, Object>> rows = jdbcTemplate.queryForList("SELECT * FROM auth_user");
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList("SELECT * FROM email_auth");
 
         assertEquals(1, rows.size());
+        Object hash = rows.get(0).get("password_hash");
+        assertNotNull(hash, "No password hash stored");
+        assertNotEquals(PASSWORD, hash.toString());
         for (Object value : rows.get(0).values()) {
             if (value != null) {
                 assertFalse(value.toString().contains(PASSWORD),
-                        "Plaintext password found in the stored user row");
+                        "Plaintext password found in the stored credentials row");
             }
         }
     }
